@@ -1,13 +1,13 @@
-import * as vault from './vault.js?v=202612031415';
-import {parseFile, merge, readTable, cardAccounts, aiCardBatch, ACCOUNTS} from './parse.js?v=202612031415';
-import {readLayout, applyLayout, categorize, signature, merchantKey, extractFromText, DEFAULT_MODEL} from './ai.js?v=202612031415';
-import * as A from './analysis.js?v=202612031415';
-import {COLORS, fmt, P, monName, stackedMonths, weeklyChart, hbars, grouped, lineChart, miniCard} from './charts.js?v=202612031415';
-import {DEFAULT_FX, GROUPS} from './rules.js?v=202612031415';
-import * as M from './mortgage.js?v=202612031415';
-import {latestUsdCad} from './fx.js?v=202612031415';
-import * as PK from './passkey.js?v=202612031415';
-import * as cloud from './cloud.js?v=202612031415';
+import * as vault from './vault.js?v=202612031417';
+import {parseFile, merge, readTable, cardAccounts, aiCardBatch, ACCOUNTS} from './parse.js?v=202612031417';
+import {readLayout, applyLayout, categorize, signature, merchantKey, extractFromText, DEFAULT_MODEL} from './ai.js?v=202612031417';
+import * as A from './analysis.js?v=202612031417';
+import {COLORS, fmt, P, monName, stackedMonths, weeklyChart, hbars, grouped, lineChart, miniCard} from './charts.js?v=202612031417';
+import {DEFAULT_FX, GROUPS} from './rules.js?v=202612031417';
+import * as M from './mortgage.js?v=202612031417';
+import {latestUsdCad} from './fx.js?v=202612031417';
+import * as PK from './passkey.js?v=202612031417';
+import * as cloud from './cloud.js?v=202612031417';
 
 const XLSX = window.XLSX;
 const CATS = Object.values(GROUPS).flat();
@@ -319,8 +319,7 @@ function uploadDialog(initial) {
     for (const it of items) {
       if (!ready(it)) continue;
       data = merge(data, it.batch);
-      const gone = new Set((data.deletedRows || []).map((r) => r.id));
-      if (gone.size) data.cards = data.cards.filter((r) => !gone.has(r.id));
+      data.cards = applyDeletions(data.cards, data.deletedRows || []);
       if (it.ai) {
         if (it.ai.sig) data.settings.formats[it.ai.sig] = {layout: it.ai.L, account: it.ai.account.trim() || 'Other card'};
         data.settings.merchants = {...data.settings.merchants, ...it.ai.fresh};
@@ -571,6 +570,27 @@ function table(cols, rows, opts = {}) {
     h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, cols.map((c) => { const v = c.f(r); return h('td', {class: c.num ? 'num' : (c.cls || '')}, v); })))
       : h('tr', {}, h('td', {colspan: cols.length, class: 'muted'}, opts.empty || 'Nothing to show.')))));
 }
+// Keeps deleted transactions out after an upload. A row counts as the deleted one if it has the same id,
+// or the same card and amount, a date within 3 days and a matching merchant name (a pending charge that later posted,
+// or the same charge from a different file). Each deleted transaction removes at most one row.
+const merchantWords = (m) => String(m || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w.length >= 3);
+function sameMerchant(a, b) {
+  const wa = merchantWords(a), wb = merchantWords(b);
+  if (!wa.length || !wb.length) return String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  return wa[0] === wb[0] || wa.join(' ').includes(wb.join(' ')) || wb.join(' ').includes(wa.join(' '));
+}
+function applyDeletions(cards, deleted) {
+  if (!deleted.length) return cards;
+  const drop = new Set(), dayMs = 864e5;
+  for (const d of deleted) {
+    let hit = cards.find((r) => r.id === d.id && !drop.has(r.id));
+    if (!hit) hit = cards.find((r) => !drop.has(r.id) && r.account === d.account && Math.abs(r.spend - d.spend) < 0.005 &&
+      Math.abs(P(r.date) - P(d.date)) <= 3 * dayMs && sameMerchant(r.merchant, d.merchant));
+    if (hit) drop.add(hit.id);
+  }
+  return drop.size ? cards.filter((r) => !drop.has(r.id)) : cards;
+}
+
 // Deleting a card transaction. It's remembered, so uploading the same file again doesn't bring it back.
 async function deleteCardTxn(r) {
   data.cards = data.cards.filter((x) => x.id !== r.id);

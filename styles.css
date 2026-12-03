@@ -220,3 +220,8 @@ textarea.paste { width: 100%; font: 13px/1.45 ui-monospace, SFMono-Regular, Menl
 .sync:empty { display: none; }
 .sync::before { content: '●'; font-size: 9px; margin-right: 5px; vertical-align: 1px; }
 .sync.bad { color: var(--bad); }
+.del-btn { appearance: none; border: 1px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 12px; line-height: 1; padding: 4px 7px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.del-btn:hover { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
+.del-btn.armed { color: #fff; background: var(--bad); border-color: var(--bad); font-weight: 600; }
+#toast.act { pointer-events: auto; display: flex; align-items: center; gap: 14px; }
+.toast-btn { appearance: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; padding: 0; }

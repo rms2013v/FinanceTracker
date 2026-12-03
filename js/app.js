@@ -1,13 +1,13 @@
-import * as vault from './vault.js?v=202611261447';
-import {parseFile, merge, readTable, cardAccounts, aiCardBatch, ACCOUNTS} from './parse.js?v=202611261447';
-import {readLayout, applyLayout, categorize, signature, merchantKey, extractFromText, DEFAULT_MODEL} from './ai.js?v=202611261447';
-import * as A from './analysis.js?v=202611261447';
-import {COLORS, fmt, P, monName, stackedMonths, weeklyChart, hbars, grouped, lineChart, miniCard} from './charts.js?v=202611261447';
-import {DEFAULT_FX, GROUPS} from './rules.js?v=202611261447';
-import * as M from './mortgage.js?v=202611261447';
-import {latestUsdCad} from './fx.js?v=202611261447';
-import * as PK from './passkey.js?v=202611261447';
-import * as cloud from './cloud.js?v=202611261447';
+import * as vault from './vault.js?v=202612031415';
+import {parseFile, merge, readTable, cardAccounts, aiCardBatch, ACCOUNTS} from './parse.js?v=202612031415';
+import {readLayout, applyLayout, categorize, signature, merchantKey, extractFromText, DEFAULT_MODEL} from './ai.js?v=202612031415';
+import * as A from './analysis.js?v=202612031415';
+import {COLORS, fmt, P, monName, stackedMonths, weeklyChart, hbars, grouped, lineChart, miniCard} from './charts.js?v=202612031415';
+import {DEFAULT_FX, GROUPS} from './rules.js?v=202612031415';
+import * as M from './mortgage.js?v=202612031415';
+import {latestUsdCad} from './fx.js?v=202612031415';
+import * as PK from './passkey.js?v=202612031415';
+import * as cloud from './cloud.js?v=202612031415';
 
 const XLSX = window.XLSX;
 const CATS = Object.values(GROUPS).flat();
@@ -37,12 +37,12 @@ const sign = (v) => (v < 0 ? '−' : '+') + fmt.usd(Math.abs(v));
 const good = (el, ok) => { el.classList.toggle('bad', !ok); el.classList.toggle('ok', ok); return el; };
 const dateCell = (d) => fmt.dayY(P(d));
 let toastTimer;
-function toast(msg, bad) {
+function toast(msg, bad, action) {
   let t = $('#toast'); if (!t) { t = h('div', {id: 'toast', role: 'status'}); document.body.append(t); }
-  t.textContent = msg; t.className = bad ? 'show bad' : 'show';
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, 2600);
-}
-const emptyData = () => ({cards: [], chq: [], rbc: [], income: [], uploads: [], mortgages: [], settings: {fx: DEFAULT_FX, aiKey: '', aiModel: DEFAULT_MODEL, formats: {}, merchants: {}}});
+  t.replaceChildren(msg, action ? h('button', {class: 'toast-btn', onClick: () => { t.className = ''; action.run(); }}, action.label) : '');
+  t.className = (bad ? 'show bad' : 'show') + (action ? ' act' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, action ? 7000 : 2600);
+}const emptyData = () => ({cards: [], chq: [], rbc: [], income: [], uploads: [], mortgages: [], deletedRows: [], settings: {fx: DEFAULT_FX, aiKey: '', aiModel: DEFAULT_MODEL, formats: {}, merchants: {}}});
 const normalize = (d) => ({...emptyData(), ...(d || {}), settings: {...emptyData().settings, ...((d || {}).settings || {})}});
 
 async function persist(msg) {
@@ -319,6 +319,8 @@ function uploadDialog(initial) {
     for (const it of items) {
       if (!ready(it)) continue;
       data = merge(data, it.batch);
+      const gone = new Set((data.deletedRows || []).map((r) => r.id));
+      if (gone.size) data.cards = data.cards.filter((r) => !gone.has(r.id));
       if (it.ai) {
         if (it.ai.sig) data.settings.formats[it.ai.sig] = {layout: it.ai.L, account: it.ai.account.trim() || 'Other card'};
         data.settings.merchants = {...data.settings.merchants, ...it.ai.fresh};
@@ -377,6 +379,21 @@ function cardArtBlock() {
           h('label', {class: 'btn small', for: input.id}, art[name] ? 'Change' : 'Add picture'),
           art[name] && h('button', {class: 'linkbtn', onClick: async () => { const a = {...art}; delete a[name]; data.settings.cardArt = a; await persist('Picture removed'); draw(); renderAll(); }}, 'Remove'));
       })));
+  };
+  draw();
+  return box;
+}
+
+function deletedBlock() {
+  const box = h('div', {});
+  const draw = () => {
+    const list = data.deletedRows || [];
+    box.replaceChildren(list.length
+      ? h('div', {class: 'tablewrap scroll short'}, h('table', {class: 'table'},
+          h('thead', {}, h('tr', {}, h('th', {}, 'Date'), h('th', {}, 'Merchant'), h('th', {}, 'Card'), h('th', {class: 'num'}, 'Amount'), h('th', {}, ''))),
+          h('tbody', {}, list.map((r) => h('tr', {}, h('td', {}, dateCell(r.date)), h('td', {}, r.merchant), h('td', {}, r.account), h('td', {class: 'num'}, fmt.usd2(r.spend)),
+            h('td', {class: 'num'}, h('button', {class: 'btn small', onClick: async () => { await restoreCardTxn(r.id); draw(); }}, 'Restore')))))))
+      : h('p', {class: 'muted'}, 'None. Use the ✕ next to a transaction in the Cards section to delete it; it stays deleted even if you upload the same file again.'));
   };
   draw();
   return box;
@@ -462,6 +479,8 @@ function settingsDialog() {
   const aiModel = h('input', {type: 'text', value: data.settings.aiModel || DEFAULT_MODEL});
   const d = h('dialog', {class: 'dlg wide'},
     h('h2', {}, 'Settings'),
+    h('h3', {}, 'Deleted card transactions'),
+    deletedBlock(),
     h('h3', {}, 'Sync across devices'),
     syncBlock(),
     h('h3', {}, 'Passkey'),
@@ -552,6 +571,26 @@ function table(cols, rows, opts = {}) {
     h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, cols.map((c) => { const v = c.f(r); return h('td', {class: c.num ? 'num' : (c.cls || '')}, v); })))
       : h('tr', {}, h('td', {colspan: cols.length, class: 'muted'}, opts.empty || 'Nothing to show.')))));
 }
+// Deleting a card transaction. It's remembered, so uploading the same file again doesn't bring it back.
+async function deleteCardTxn(r) {
+  data.cards = data.cards.filter((x) => x.id !== r.id);
+  data.deletedRows = [{...r, deletedAt: new Date().toISOString()}, ...(data.deletedRows || [])];
+  await vault.save(session, data); scheduleSync(); renderAll();
+  toast('Deleted ' + r.merchant + ' (' + fmt.usd2(r.spend) + ')', false, {label: 'Undo', run: () => restoreCardTxn(r.id)});
+}
+async function restoreCardTxn(id) {
+  const row = (data.deletedRows || []).find((x) => x.id === id); if (!row) return;
+  const {deletedAt, ...back} = row;
+  data.deletedRows = data.deletedRows.filter((x) => x.id !== id);
+  if (!data.cards.some((x) => x.id === id)) data.cards = [...data.cards, back].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  await persist('Restored ' + back.merchant); renderAll();
+}
+const delBtn = (r) => h('button', {class: 'del-btn', title: 'Delete this transaction', 'aria-label': 'Delete ' + r.merchant + ' ' + fmt.usd2(r.spend), onClick: (ev) => {
+  const b = ev.currentTarget;
+  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Delete?'; b.classList.add('armed'); setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = '✕'; b.classList.remove('armed'); } }, 4000); return; }
+  deleteCardTxn(r);
+}}, '✕');
+
 const pickBtn = (text, on, onClick) => h('button', {class: 'linkbtn pick' + (on ? ' on' : ''), title: on ? 'Clear this choice' : 'Show only ' + text, onClick}, text);
 const setF = (patch) => { f = {...f, ...patch}; renderAll(); };
 
@@ -689,7 +728,7 @@ function cardsSection(rows, base, wins, k, months) {
   charts.push(() => hbars($('#cats-chart'), catItems(cats), {onClick: toggleCat, ariaLabel: 'Net spend by category'}));
   if (md) charts.push(() => hbars($('#mcats-chart'), catItems(md.cats), {onClick: toggleCat, bh: 16, ariaLabel: 'This month by category'}));
   const monthSel = h('select', {'aria-label': 'Month', onChange: (ev) => setF({month: ev.target.value})}, months.slice().reverse().map((r) => h('option', {value: r.month, selected: r.month === picked}, monName(r.month))));
-  const txCols = [{t: 'Date', f: (r) => dateCell(r.date)}, {t: 'Merchant', f: (r) => r.merchant}, {t: 'Category', f: catCell}, {t: 'Card', f: (r) => r.account}, {t: 'Amount', num: true, f: (r) => fmt.usd2(r.spend)}];
+  const txCols = [{t: 'Date', f: (r) => dateCell(r.date)}, {t: 'Merchant', f: (r) => r.merchant}, {t: 'Category', f: catCell}, {t: 'Card', f: (r) => r.account}, {t: 'Amount', num: true, f: (r) => fmt.usd2(r.spend)}, {t: '', num: true, f: delBtn}];
   return section('cards', 'Cards',
     h('h3', {}, 'Spend by month, by card'), h('p', {class: 'note'}, 'Click a month to see its spending below.'), chart('monthly-chart'),
     md && h('div', {class: 'sub', id: 'month-detail'},
@@ -705,7 +744,7 @@ function cardsSection(rows, base, wins, k, months) {
     h('div', {class: 'two'},
       h('div', {}, h('h3', {}, 'Top merchants'), table([{t: 'Merchant', f: (r) => r.merchant}, {t: 'Category', f: catCell}, {t: 'Charges', num: true, f: (r) => r.n}, {t: 'Net spend', num: true, f: (r) => fmt.usd2(r.spend)}], A.merchants(rows), {scroll: true})),
       h('div', {}, h('h3', {}, 'One-offs of $500 or more'), table([{t: 'Date', f: (r) => dateCell(r.date)}, {t: 'Merchant', f: (r) => r.merchant}, {t: 'Card', f: (r) => r.account}, {t: 'Amount', num: true, f: (r) => fmt.usd2(r.spend)}], A.bigOnes(data.cards), {scroll: true}))),
-    h('h3', {}, 'Latest transactions'), table(txCols.concat([{t: '', f: (r) => (r.status === 'Pending' ? h('span', {class: 'tag wait'}, 'Pending') : '')}]), rows.slice(0, 60), {scroll: true}));
+    h('h3', {}, 'Latest transactions'), table([...txCols.slice(0, -1), {t: '', f: (r) => (r.status === 'Pending' ? h('span', {class: 'tag wait'}, 'Pending') : '')}, txCols[txCols.length - 1]], rows.slice(0, 60), {scroll: true}));
 }
 
 function pickList(title, key, rows, cols, empty) {
